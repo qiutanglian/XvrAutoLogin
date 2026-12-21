@@ -3,7 +3,7 @@ using Microsoft.Win32;
 namespace XvrAutoLogin;
 
 /// <summary>
-/// 設定視窗：選擇要使用的瀏覽器。
+/// 設定視窗：選擇要使用的瀏覽器、載入 DVR 清單。
 /// 按「儲存」、「關閉」或右上角 X 都會儲存目前的選擇。
 /// </summary>
 public class SettingsForm : Form
@@ -11,11 +11,17 @@ public class SettingsForm : Form
     private readonly ComboBox cboBrowser = new();
     private readonly TextBox txtCustomPath = new();
     private readonly Button btnBrowse = new();
+    private readonly TextBox txtDvrPath = new();
+    private readonly Button btnLoadDvr = new();
+    private readonly Button btnClearDvr = new();
     private readonly Button btnSave = new();
     private readonly Button btnClose = new();
 
     /// <summary>選擇的瀏覽器執行檔路徑；空字串代表使用系統預設瀏覽器。</summary>
     public string BrowserPath { get; private set; }
+
+    /// <summary>DVR 清單檔路徑；空字串代表不使用清單。</summary>
+    public string DvrFilePath { get; private set; }
 
     private sealed class BrowserItem
     {
@@ -34,9 +40,10 @@ public class SettingsForm : Form
         ("Opera", "opera.exe", new[] { @"Opera\opera.exe" }),
     };
 
-    public SettingsForm(string currentBrowserPath)
+    public SettingsForm(string currentBrowserPath, string currentDvrFilePath)
     {
         BrowserPath = currentBrowserPath ?? "";
+        DvrFilePath = currentDvrFilePath ?? "";
 
         Text = "設定";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -44,7 +51,7 @@ public class SettingsForm : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(460, 160);
+        ClientSize = new Size(460, 250);
         Font = new Font("Microsoft JhengHei UI", 10F);
 
         Controls.Add(new Label { Text = "使用瀏覽器", Location = new Point(20, 22), AutoSize = true });
@@ -62,13 +69,43 @@ public class SettingsForm : Form
         btnBrowse.Click += BtnBrowse_Click;
         Controls.Add(btnBrowse);
 
+        // ---- DVR 清單 ----
+        Controls.Add(new Label { BorderStyle = BorderStyle.Fixed3D, Bounds = new Rectangle(20, 100, 420, 2) });
+
+        Controls.Add(new Label { Text = "DVR 清單", Location = new Point(20, 117), AutoSize = true });
+
+        txtDvrPath.SetBounds(120, 114, 236, 27);
+        txtDvrPath.ReadOnly = true;
+        txtDvrPath.PlaceholderText = "（未載入，使用手動輸入 IP）";
+        txtDvrPath.Text = DvrFilePath;
+        Controls.Add(txtDvrPath);
+
+        btnLoadDvr.Text = "載入…";
+        btnLoadDvr.SetBounds(362, 113, 78, 29);
+        btnLoadDvr.Click += BtnLoadDvr_Click;
+        Controls.Add(btnLoadDvr);
+
+        btnClearDvr.Text = "清除";
+        btnClearDvr.SetBounds(362, 147, 78, 29);
+        btnClearDvr.Click += (_, _) => txtDvrPath.Text = "";
+        Controls.Add(btnClearDvr);
+
+        Controls.Add(new Label
+        {
+            Text = "欄位以全形空白（　）分隔，第一行為標題",
+            Location = new Point(118, 150),
+            AutoSize = true,
+            Font = new Font("Microsoft JhengHei UI", 9F),
+            ForeColor = Color.DimGray
+        });
+
         btnSave.Text = "儲存";
-        btnSave.SetBounds(260, 112, 85, 32);
+        btnSave.SetBounds(260, 202, 85, 32);
         btnSave.Click += (_, _) => Close();
         Controls.Add(btnSave);
 
         btnClose.Text = "關閉";
-        btnClose.SetBounds(355, 112, 85, 32);
+        btnClose.SetBounds(355, 202, 85, 32);
         btnClose.Click += (_, _) => Close();
         Controls.Add(btnClose);
 
@@ -136,8 +173,61 @@ public class SettingsForm : Form
             txtCustomPath.Text = dlg.FileName;
     }
 
+    private void BtnLoadDvr_Click(object sender, EventArgs e)
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "選擇 DVR 清單檔",
+            Filter = "文字檔 (*.txt)|*.txt|所有檔案 (*.*)|*.*"
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        string path = dlg.FileName;
+        try
+        {
+            // 1. 檢查每行全形空白數量
+            var problems = DvrList.Validate(path, out string fatal);
+            if (fatal != null)
+            {
+                MessageBox.Show(this, fatal, "無法載入", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            if (problems.Count > 0)
+            {
+                const int maxShow = 15;
+                string detail = string.Join("\n", problems.Take(maxShow));
+                if (problems.Count > maxShow)
+                    detail += $"\n…另有 {problems.Count - maxShow} 行";
+
+                var answer = MessageBox.Show(this,
+                    $"有 {problems.Count} 行的全形空白數量與標題列不同，格式可能不符：\n\n{detail}\n\n是否仍要繼續載入？",
+                    "格式警告", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes) return;
+            }
+
+            // 2. 實際讀取，確認有資料
+            var list = DvrList.Load(path);
+            if (list.Entries.Count == 0)
+            {
+                MessageBox.Show(this, "檔案中沒有可用的資料列。", "無法載入", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            txtDvrPath.Text = path;
+            MessageBox.Show(this, $"已讀取 {list.Entries.Count} 筆資料。", "載入完成",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "讀取失敗：\n" + ex.Message, "無法載入", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     private void SettingsForm_FormClosing(object sender, FormClosingEventArgs e)
     {
+        DvrFilePath = txtDvrPath.Text.Trim();
+
         if (cboBrowser.SelectedItem is not BrowserItem item) return;
 
         if (item.Path == null) // 自訂路徑
