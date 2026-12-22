@@ -1,0 +1,70 @@
+# 推送到 master / main 時：
+#   讀取 .csproj 的 <Version>，若 GitHub 上還沒有 v版本號 的 Release，
+#   就自動編譯並建立 Release，附上 XvrAutoLogin_v版本號.exe。
+# 版本號沒變的推送只會略過，不會重複發佈。
+
+name: Build & Release
+
+on:
+  push:
+    branches: [ master, main ]
+  workflow_dispatch:        # 也可以在 GitHub 的 Actions 頁面手動執行
+
+permissions:
+  contents: write           # 建立 Release 需要寫入權限
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 讀取專案與版本號
+        id: ver
+        run: |
+          PROJ=$(git ls-files '*.csproj' | head -n 1)
+          VERSION=$(grep -oP '(?<=<Version>)[^<]+' "$PROJ" | head -n 1 | tr -d '[:space:]')
+          if [ -z "$VERSION" ]; then
+            echo "::error::在 $PROJ 找不到 <Version>"
+            exit 1
+          fi
+          echo "專案：$PROJ　版本：$VERSION"
+          echo "proj=$PROJ" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 檢查這個版本是否已發佈
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.ver.outputs.version }}" > /dev/null 2>&1; then
+            echo "v${{ steps.ver.outputs.version }} 已存在，略過發佈。"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 安裝 .NET 8 SDK
+        if: steps.check.outputs.exists == 'false'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 編譯並發佈
+        if: steps.check.outputs.exists == 'false'
+        run: dotnet publish "${{ steps.ver.outputs.proj }}" -c Release -o dist
+
+      - name: 建立 GitHub Release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          gh release create "v$V" "dist/XvrAutoLogin_v$V.exe" \
+            --title "XvrAutoLogin v$V" \
+            --target "${{ github.sha }}" \
+            --generate-notes

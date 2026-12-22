@@ -8,6 +8,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>XvrAutoLogin</AssemblyName>
     <RootNamespace>XvrAutoLogin</RootNamespace>
+
+    <!-- 版本號：要發新版時只改這裡，推上 GitHub 就會自動建立新的 Release -->
+    <Version>1.0</Version>
   </PropertyGroup>
 
   <!-- 發佈設定：產生「免安裝、單一 exe、內含 .NET 執行環境」的檔案 -->
@@ -19,5 +22,13 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
   </PropertyGroup>
+
+  <!-- 發佈完成後，把 exe 改名為 XvrAutoLogin_v版本號.exe -->
+  <Target Name="RenameExeWithVersion" AfterTargets="Publish">
+    <Move SourceFiles="$(PublishDir)$(AssemblyName).exe"
+          DestinationFiles="$(PublishDir)$(AssemblyName)_v$(Version).exe"
+          Condition="Exists('$(PublishDir)$(AssemblyName).exe')" />
+    <Message Importance="high" Text="已輸出：$(PublishDir)$(AssemblyName)_v$(Version).exe" />
+  </Target>
 
 </Project>
