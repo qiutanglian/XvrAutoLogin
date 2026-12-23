@@ -10,7 +10,7 @@
     <RootNamespace>XvrAutoLogin</RootNamespace>
 
     <!-- 版本號：要發新版時只改這裡，推上 GitHub 就會自動建立新的 Release -->
-    <Version>1.0</Version>
+    <Version>1.1</Version>
   </PropertyGroup>
 
   <!-- 發佈設定：產生「免安裝、單一 exe、內含 .NET 執行環境」的檔案 -->

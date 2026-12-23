@@ -46,9 +46,9 @@ public class MainForm : Form
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "XvrAutoLogin", "settings.json");
 
-    public MainForm()
+    public MainForm(bool justUpdated = false)
     {
-        Text = "XVR 自動登入";
+        Text = $"XVR 自動登入 v{Updater.DisplayVersion(Updater.CurrentVersion)}";
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -115,11 +115,68 @@ public class MainForm : Form
         LoadDvrList();
         LayoutControls();
 
-        Shown += (_, _) =>
+        Shown += async (_, _) =>
         {
             if (dvr != null) cboIp.Focus();
             else (string.IsNullOrEmpty(txtIp.Text) ? txtIp : txtPassword).Focus();
+
+            if (justUpdated)
+                lblStatus.Text = $"已更新至 v{Updater.DisplayVersion(Updater.CurrentVersion)}";
+            else
+                await CheckForUpdateAsync();
         };
+    }
+
+    // ================= 自動更新 =================
+
+    private async Task CheckForUpdateAsync()
+    {
+        if (!Updater.IsEnabled) return;
+
+        Updater.UpdateInfo info;
+        try
+        {
+            info = await Updater.CheckAsync();
+        }
+        catch
+        {
+            return;     // 沒有網路、GitHub 連不上等情況：直接略過，不打擾使用者
+        }
+        if (info == null) return;
+
+        string newVer = "v" + Updater.DisplayVersion(info.Version);
+        btnStart.Enabled = false;
+        btnSettings.Enabled = false;
+        lblStatus.Text = $"發現新版本 {newVer}，下載中…";
+        var progress = new Progress<int>(p => lblStatus.Text = $"發現新版本 {newVer}，下載中… {p}%");
+
+        try
+        {
+            await Updater.DownloadAndInstallAsync(info, progress);
+
+            lblStatus.Text = "更新完成，重新啟動中…";
+            SaveSettings();
+            Updater.Restart();
+            Application.Exit();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            lblStatus.Text = "沒有權限更新程式";
+            var answer = MessageBox.Show(this,
+                $"發現新版本 {newVer}，但程式所在的資料夾沒有寫入權限，無法自動更新。\n\n是否開啟下載頁面手動下載？",
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (answer == DialogResult.Yes)
+                Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            lblStatus.Text = "自動更新失敗：" + ex.Message;
+        }
+        finally
+        {
+            btnStart.Enabled = true;
+            btnSettings.Enabled = true;
+        }
     }
 
     // ================= 版面 =================
