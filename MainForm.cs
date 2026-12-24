@@ -131,18 +131,41 @@ public class MainForm : Form
 
     private async Task CheckForUpdateAsync()
     {
-        if (!Updater.IsEnabled) return;
+        if (Updater.DisabledReason != null)
+        {
+            lblStatus.Text = Updater.DisabledReason;
+            return;
+        }
 
+        lblStatus.Text = "檢查更新中…";
         Updater.UpdateInfo info;
         try
         {
             info = await Updater.CheckAsync();
         }
-        catch
+        catch (TaskCanceledException)
         {
-            return;     // 沒有網路、GitHub 連不上等情況：直接略過，不打擾使用者
+            lblStatus.Text = "檢查更新逾時（連不上 GitHub）";
+            return;
         }
-        if (info == null) return;
+        catch (HttpRequestException ex)
+        {
+            lblStatus.Text = "連不上 GitHub：" + ex.Message;
+            toolTip.SetToolTip(lblStatus, ex.ToString());
+            return;
+        }
+        catch (Exception ex)
+        {
+            lblStatus.Text = "檢查更新失敗：" + ex.Message;
+            toolTip.SetToolTip(lblStatus, ex.ToString());
+            return;
+        }
+
+        if (info == null)
+        {
+            lblStatus.Text = $"已是最新版（來源 {Updater.Source}）";
+            return;
+        }
 
         string newVer = "v" + Updater.DisplayVersion(info.Version);
         btnStart.Enabled = false;
@@ -152,11 +175,11 @@ public class MainForm : Form
 
         try
         {
-            await Updater.DownloadAndInstallAsync(info, progress);
+            var (newExe, oldFile) = await Updater.DownloadAndInstallAsync(info, progress);
 
             lblStatus.Text = "更新完成，重新啟動中…";
             SaveSettings();
-            Updater.Restart();
+            Updater.Restart(newExe, oldFile);
             Application.Exit();
         }
         catch (UnauthorizedAccessException)

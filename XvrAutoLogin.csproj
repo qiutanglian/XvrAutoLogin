@@ -25,6 +25,8 @@
 
   <!-- 發佈完成後，把 exe 改名為 XvrAutoLogin_v版本號.exe -->
   <Target Name="RenameExeWithVersion" AfterTargets="Publish">
+	  <Delete Files="$(PublishDir)$(AssemblyName)_v$(Version).exe"
+        Condition="Exists('$(PublishDir)$(AssemblyName).exe')" />
     <Move SourceFiles="$(PublishDir)$(AssemblyName).exe"
           DestinationFiles="$(PublishDir)$(AssemblyName)_v$(Version).exe"
           Condition="Exists('$(PublishDir)$(AssemblyName).exe')" />
